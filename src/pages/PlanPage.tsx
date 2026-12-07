@@ -1,12 +1,14 @@
-import { useEffect, useState } from "react";
+import { createElement, useCallback, useEffect, useRef, useState, type ElementType, type MouseEvent as ReactMouseEvent } from "react";
 import QRCode from "qrcode";
 import { useParams, useSearchParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "../api/_client";
 import "./plan.css";
 import { getPagePlan } from "../api/pagePlan";
 import { prettyPhone as tidyPhone, waDigits } from "../lib/phone";
-import { mergePlanCopy } from "../lib/planCopy";
+import { diffPlanCopy, mergePlanCopy, type PlanCopy } from "../lib/planCopy";
+import { savePlanCopy } from "../api/planCopy";
+import { useIsOperator } from "../hooks/useAutomations";
 
 // The "Marketing Plan" linked from the confirmation email
 // (leads.estatekit.co/plan/<token>). One standard plan for every seller and
@@ -47,11 +49,50 @@ interface Plan {
   plan_copy?: unknown;
 }
 
-/** Turns **stars** into bold, leaving the rest as plain text. */
-function renderRich(text: string) {
-  return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
-    part.startsWith("**") && part.endsWith("**") ? <b key={i}>{part.slice(2, -2)}</b> : <span key={i}>{part}</span>,
-  );
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** Keep only plain text + bold/italic, however the browser's edit commands
+ *  wrapped it (<b>/<strong>, <i>/<em>, inline styles). Everything else is
+ *  unwrapped to its text, so nothing unsafe is ever stored or shown. */
+function sanitizeInline(html: string): string {
+  const tmp = document.createElement("div");
+  tmp.innerHTML = html;
+  const walk = (node: Node): string => {
+    let out = "";
+    node.childNodes.forEach((c) => {
+      if (c.nodeType === Node.TEXT_NODE) { out += esc(c.textContent || ""); return; }
+      if (c.nodeType !== Node.ELEMENT_NODE) return;
+      const el = c as HTMLElement;
+      const tag = el.tagName.toLowerCase();
+      if (tag === "br") { out += " "; return; }
+      const style = (el.getAttribute("style") || "").toLowerCase();
+      const bold = tag === "b" || tag === "strong" || /font-weight:\s*(bold|[6-9]00)/.test(style);
+      const ital = tag === "i" || tag === "em" || /font-style:\s*italic/.test(style);
+      let piece = walk(el);
+      if (ital) piece = `<em>${piece}</em>`;
+      if (bold) piece = `<strong>${piece}</strong>`;
+      out += piece;
+    });
+    return out;
+  };
+  return walk(tmp).replace(/[ \t\n]+/g, " ").trim();
+}
+
+/** A text region of the plan. Shows its HTML and, in edit mode, lets an
+ *  operator type and format it in place. Uncontrolled: the DOM holds the text
+ *  while editing; `resetTick` forces it back to `html` on cancel/reset. */
+function Editable({ html, editing, as = "span", field, item, className, resetTick }: {
+  html: string; editing: boolean; as?: ElementType; field?: string; item?: boolean; className?: string; resetTick: number;
+}) {
+  const setContent = useCallback((el: HTMLElement | null) => { if (el) el.innerHTML = html; }, [html, resetTick]);
+  return createElement(as, {
+    ref: setContent,
+    className,
+    contentEditable: editing || undefined,
+    suppressContentEditableWarning: true,
+    "data-ek-field": field,
+    "data-ek-item": item ? "" : undefined,
+  });
 }
 
 type TimeKey = "asap" | "1-3" | "3-6" | "6-12" | "notsure";
@@ -146,6 +187,16 @@ export default function PlanPage() {
     retry: 1,
   });
 
+  const qc = useQueryClient();
+  const { data: isOperator } = useIsOperator();
+  const canEdit = sample && isOperator === true;
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState("");
+  const [resetTick, setResetTick] = useState(0);
+  const [extra, setExtra] = useState({ sellBullets: 0, docs: 0 });
+  const articleRef = useRef<HTMLElement>(null);
+
   const t = general ? { label: "", ...GENERAL_TIP } : TIMES[timeKey(plan?.timeline || "")];
   useEffect(() => {
     if (plan) document.title = `${TITLE} · ${plan.agent_name}`;
@@ -165,6 +216,60 @@ export default function PlanPage() {
   if (plan.kind === "pdf") return <PdfRedirect url={plan.pdf_url ?? ""} title={plan.title ?? ""} />;
 
   const copy = mergePlanCopy(plan.plan_copy);
+
+  // --- Inline editing (sample preview, operators only) ---
+  const fmt = (cmd: "bold" | "italic") => (e: ReactMouseEvent) => { e.preventDefault(); document.execCommand(cmd, false); };
+  const startEdit = () => { setErr(""); setExtra({ sellBullets: 0, docs: 0 }); setEditing(true); };
+  const cancelEdit = () => { setErr(""); setExtra({ sellBullets: 0, docs: 0 }); setResetTick((x) => x + 1); setEditing(false); };
+  const ed = (field: keyof PlanCopy) => (
+    <Editable as="span" html={copy[field] as string} editing={editing} field={field} resetTick={resetTick} />
+  );
+  async function saveEdits() {
+    const root = articleRef.current;
+    if (!root) return;
+    setSaving(true); setErr("");
+    try {
+      const get = (f: keyof PlanCopy) => {
+        const el = root.querySelector(`[data-ek-field="${f}"]`);
+        return el ? sanitizeInline(el.innerHTML) : (copy[f] as string);
+      };
+      const getList = (f: keyof PlanCopy): string[] => {
+        const c = root.querySelector(`[data-ek-list="${f}"]`);
+        if (!c) return copy[f] as string[];
+        return Array.from(c.querySelectorAll("[data-ek-item]")).map((el) => sanitizeInline((el as HTMLElement).innerHTML)).filter(Boolean);
+      };
+      const next: PlanCopy = {
+        subtitle: get("subtitle"), sellHeading: get("sellHeading"), sellBullets: getList("sellBullets"),
+        docsHeading: get("docsHeading"), docs: getList("docs"), docsSmall: get("docsSmall"),
+        tipHeading: get("tipHeading"), salesHeading: get("salesHeading"),
+        ctaHeading: get("ctaHeading"), ctaBody: get("ctaBody"), footerNote: get("footerNote"),
+      };
+      await savePlanCopy(agentId, diffPlanCopy(next));
+      await qc.invalidateQueries({ queryKey: ["samplePlan", agentId] });
+      setExtra({ sellBullets: 0, docs: 0 });
+      setEditing(false);
+    } catch (e) {
+      console.error(e);
+      setErr("Couldn't save — check your connection and try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+  async function resetEdits() {
+    setSaving(true); setErr("");
+    try {
+      await savePlanCopy(agentId, {});
+      await qc.invalidateQueries({ queryKey: ["samplePlan", agentId] });
+      setExtra({ sellBullets: 0, docs: 0 });
+      setResetTick((x) => x + 1);
+    } catch (e) {
+      console.error(e);
+      setErr("Couldn't reset — try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const agentFirst = plan.agent_name.split(/\s+/)[0] || "your agent";
   const initials = plan.agent_name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
   const phone = digits(plan.agent_phone);
@@ -180,13 +285,29 @@ export default function PlanPage() {
   const ref = `EK-${(plan.date.match(/\d{4}$/) || [""])[0]}-${plan.lead_id.replace(/-/g, "").slice(0, 5).toUpperCase()}`;
 
   return (
-    <div className="plan-viewer" style={{ ["--accent" as string]: plan.accent }}>
+    <div className={`plan-viewer${editing ? " plan-edit" : ""}`} style={{ ["--accent" as string]: plan.accent }}>
       <div className="plan-bar">
-        <span className="plan-file">{sample ? "Sample: what your sellers get (made-up seller, your details)" : TITLE}</span>
-        <button type="button" onClick={() => window.print()}>Save as PDF</button>
+        <span className="plan-file">
+          {editing ? "Editing — click in any text to change it, highlight to use Bold or Italic" : sample ? "Sample: what your sellers get (made-up seller, your details)" : TITLE}
+        </span>
+        {err && <span className="plan-bar-err">{err}</span>}
+        {editing ? (
+          <>
+            <button type="button" className="plan-fmt" title="Bold (Ctrl+B)" onMouseDown={fmt("bold")}><b>B</b></button>
+            <button type="button" className="plan-fmt" title="Italic (Ctrl+I)" onMouseDown={fmt("italic")}><i>I</i></button>
+            <button type="button" className="plan-ghost" onClick={resetEdits} disabled={saving}>Reset to standard</button>
+            <button type="button" className="plan-ghost" onClick={cancelEdit} disabled={saving}>Cancel</button>
+            <button type="button" className="plan-save" onClick={saveEdits} disabled={saving}>{saving ? "Saving…" : "Save"}</button>
+          </>
+        ) : (
+          <>
+            {canEdit && <button type="button" onClick={startEdit}>Edit the wording</button>}
+            <button type="button" onClick={() => window.print()}>Save as PDF</button>
+          </>
+        )}
       </div>
 
-      <article className="plan-page">
+      <article className="plan-page" ref={articleRef}>
         <header className="plan-letterhead">
           <div className="plan-agent">
             {plan.photo ? <img className="plan-photo" src={plan.photo} alt="" /> : <div className="plan-photo">{initials}</div>}
@@ -218,7 +339,7 @@ export default function PlanPage() {
         </div>
 
         <h1>{TITLE}</h1>
-        <p className="plan-sub"><b>{copy.subtitle}</b></p>
+        <p className="plan-sub"><b>{ed("subtitle")}</b></p>
 
         {!general && (
           <table className="plan-facts">
@@ -230,18 +351,22 @@ export default function PlanPage() {
           </table>
         )}
 
-        <h2><span>1.</span> {copy.sellHeading}</h2>
-        <ul className="plan-why">
-          {copy.sellBullets.map((b, i) => <li key={i}>{renderRich(b)}</li>)}
+        <h2><span>1.</span> {ed("sellHeading")}</h2>
+        <ul className="plan-why" data-ek-list="sellBullets">
+          {copy.sellBullets.map((b, i) => <Editable key={i} as="li" item html={b} editing={editing} resetTick={resetTick} />)}
+          {Array.from({ length: extra.sellBullets }).map((_, i) => <Editable key={`x${i}`} as="li" item html="" editing={editing} resetTick={resetTick} />)}
+          {editing && <li className="plan-add" contentEditable={false}><button type="button" onClick={() => setExtra((x) => ({ ...x, sellBullets: x.sellBullets + 1 }))}>+ add a point</button></li>}
         </ul>
 
-        <h2><span>2.</span> {copy.docsHeading}</h2>
-        <ul className="plan-papers">
-          {copy.docs.map((d, i) => <li key={i}>{d}</li>)}
+        <h2><span>2.</span> {ed("docsHeading")}</h2>
+        <ul className="plan-papers" data-ek-list="docs">
+          {copy.docs.map((d, i) => <Editable key={i} as="li" item html={d} editing={editing} resetTick={resetTick} />)}
+          {Array.from({ length: extra.docs }).map((_, i) => <Editable key={`x${i}`} as="li" item html="" editing={editing} resetTick={resetTick} />)}
+          {editing && <li className="plan-add" contentEditable={false}><button type="button" onClick={() => setExtra((x) => ({ ...x, docs: x.docs + 1 }))}>+ add a document</button></li>}
         </ul>
-        <p className="plan-small">{copy.docsSmall}</p>
+        <p className="plan-small">{ed("docsSmall")}</p>
 
-        <h2><span>3.</span> {copy.tipHeading}</h2>
+        <h2><span>3.</span> {ed("tipHeading")}</h2>
         <div className="plan-notice" role="note">
           <p className="plan-notice-title">{t.tipTitle}</p>
           <p>{t.tip}</p>
@@ -249,7 +374,7 @@ export default function PlanPage() {
 
         {plan.sales.length > 0 && (
           <>
-            <h2><span>4.</span> {copy.salesHeading}</h2>
+            <h2><span>4.</span> {ed("salesHeading")}</h2>
             <ul className="plan-sales">
               {plan.sales.map((s, i) => (
                 <li key={i}>
@@ -265,8 +390,8 @@ export default function PlanPage() {
         )}
 
         <section className="plan-next">
-          <h3>{copy.ctaHeading}</h3>
-          <p>{copy.ctaBody}</p>
+          <h3>{ed("ctaHeading")}</h3>
+          <p>{ed("ctaBody")}</p>
           {waUrl && (
             <a className="plan-wa" href={waUrl} target="_blank" rel="noopener">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2c-1.5 0-3-.4-4.2-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.8 11.9 11.9 0 0 0 4.6 4c1.7.7 2.4.8 3.2.7.5-.1 1.5-.6 1.8-1.2s.2-1.1.1-1.2l-.4-.3z"/></svg>
@@ -281,7 +406,7 @@ export default function PlanPage() {
         <footer className="plan-sign">
           <p className="plan-sign-name">{plan.agent_name}</p>
           <p className="plan-small">{plan.company}</p>
-          <p className="plan-small">{copy.footerNote}</p>
+          <p className="plan-small">{ed("footerNote")}</p>
         </footer>
 
         <p className="plan-foot">General guidance only. Your attorney and bank will confirm the details for your sale.</p>

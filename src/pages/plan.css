@@ -80,3 +80,19 @@
   .plan-qr img { width: 104px; height: 104px; }
   .plan-next { padding-right: 140px; }
 }
+
+/* Inline editing (operator preview only) */
+.plan-bar-err { color: #ffb4a9; font-weight: 600; white-space: nowrap; }
+.plan-bar .plan-fmt { min-width: 44px; padding: 10px 0; font-size: 15px; }
+.plan-bar .plan-ghost { background: transparent; color: #e6e6e6; border: 1px solid rgba(255, 255, 255, .35); }
+.plan-bar .plan-save { background: #1565c0; color: #fff; }
+.plan-bar button:disabled { opacity: .55; cursor: default; }
+
+.plan-edit [contenteditable="true"] { outline: 1px dashed rgba(21, 101, 192, .5); outline-offset: 3px; border-radius: 3px; cursor: text; transition: background .12s; }
+.plan-edit [contenteditable="true"]:hover { background: rgba(21, 101, 192, .06); }
+.plan-edit [contenteditable="true"]:focus { outline: 2px solid #1565c0; background: #fff; }
+.plan-edit [contenteditable="true"]:empty::before { content: "Type here…"; color: #9aa0a6; }
+
+.plan-add { list-style: none; margin-top: 2px; }
+.plan-add button { background: transparent; border: 1px dashed #1565c0; color: #1565c0; border-radius: 6px; padding: 4px 12px; font-size: 13px; font-weight: 600; cursor: pointer; min-height: 0; }
+.plan-add button:hover { background: rgba(21, 101, 192, .08); }

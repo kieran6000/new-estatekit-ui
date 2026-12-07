@@ -6,17 +6,18 @@
 //
 // Only prose that is true for every seller lives here. The timing tip (which
 // depends on the lead's timeline) and the status banner (which uses the agent's
-// name) stay in code. Bold is written as **stars**; renderRich turns it into
-// bold on the page.
+// name) stay in code. Each field is a small, safe HTML string (<strong>/<em>
+// only) — operators edit it inline on the plan preview like a doc, and what
+// they save is sanitised to that same subset.
 //
-// KEEP IN STEP with: PlanPage (renders this), the three plan RPCs
-// (open_selling_plan / get_sample_selling_plan / get_page_plan return plan_copy).
+// KEEP IN STEP with: PlanPage (renders this + the inline editor), the three
+// plan RPCs (open/get_sample/get_page_plan return plan_copy).
 
 export interface PlanCopy {
   /** The bold line under the big title. */
   subtitle: string;
   sellHeading: string;
-  /** Six selling points. **stars** = bold. */
+  /** Selling points, each a small HTML string (<strong>/<em> only). */
   sellBullets: string[];
   docsHeading: string;
   docs: string[];
@@ -32,12 +33,12 @@ export const DEFAULT_PLAN_COPY: PlanCopy = {
   subtitle: "How I'll sell your home, what to have ready, and the one thing to do now.",
   sellHeading: "How I'll sell your home",
   sellBullets: [
-    "**You pay nothing until your home is sold.** My commission is only paid on transfer.",
-    "**The right asking price, from real sales.** Homes that start too high take longer, sell for less, or go stale.",
-    "**Marketed online, and to buyers I'm already talking to** in your area.",
-    "**I handle the viewings and the offers**, so you don't have to.",
-    "**You choose the attorney.** If you don't have one, I can recommend attorneys I trust.",
-    "**Regular updates** on who viewed your home and what they said.",
+    "<strong>You pay nothing until your home is sold.</strong> My commission is only paid on transfer.",
+    "<strong>The right asking price, from real sales.</strong> Homes that start too high take longer, sell for less, or go stale.",
+    "<strong>Marketed online, and to buyers I'm already talking to</strong> in your area.",
+    "<strong>I handle the viewings and the offers</strong>, so you don't have to.",
+    "<strong>You choose the attorney.</strong> If you don't have one, I can recommend attorneys I trust.",
+    "<strong>Regular updates</strong> on who viewed your home and what they said.",
   ],
   docsHeading: "Documents to have ready",
   docs: [
