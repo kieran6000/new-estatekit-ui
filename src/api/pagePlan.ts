@@ -17,9 +17,11 @@ export interface PagePlan {
   photo: string | null;
   accent: string;
   page_slug: string | null;
-  sales: { address: string; price: number | null; status: string; image_url: string | null }[];
+  sales: { address: string; price: number | null; price_label?: string | null; status: string; image_url: string | null }[];
   /** "seller", "buyer" or "general": decides the default lead magnet. */
   pipeline_kind: string;
+  /** Per-agent marketing-plan wording override (raw jsonb), or null. */
+  plan_copy?: unknown;
 }
 
 export async function getPagePlan(slug: string): Promise<PagePlan | null> {

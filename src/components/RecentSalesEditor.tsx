@@ -6,7 +6,7 @@ import DeleteOutlineIcon from "@mui/icons-material/DeleteOutlineRounded";
 import { tokens } from "../theme";
 import { getActiveAgentIdSync } from "../api/_client";
 import { MAX_IMAGE_BYTES, uploadImage } from "../lib/image";
-import { listMySoldListings, addSoldListing, deleteSoldListing, type SoldListingStatus } from "../api/soldListings";
+import { listMySoldListings, addSoldListing, deleteSoldListing, parsePriceInput, priceText, type SoldListingStatus } from "../api/soldListings";
 import { trackActivity } from "../lib/activity";
 import { useSnack } from "../hooks/useSnack";
 
@@ -37,8 +37,8 @@ export default function RecentSalesEditor() {
         setBusy(false);
         return;
       }
-      const priceNum = price ? Number(price.replace(/\D/g, "")) : null;
-      await addSoldListing({ imageUrl, address: address.trim(), price: priceNum, status });
+      const { price: priceNum, priceLabel } = parsePriceInput(price);
+      await addSoldListing({ imageUrl, address: address.trim(), price: priceNum, priceLabel, status });
       trackActivity("sold_listing_added", { sale: { address: address.trim(), price: priceNum ?? undefined } });
       await qc.invalidateQueries({ queryKey: ["mySold"] });
       await qc.invalidateQueries({ queryKey: ["publicSold"] });
@@ -78,9 +78,9 @@ export default function RecentSalesEditor() {
               />
               <Typography sx={{ fontSize: 13.5, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.address}</Typography>
             </Box>
-            {l.price != null && (
+            {priceText(l) && (
               <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
-                {l.status === "sold" ? "Sold for" : "Listed at"} R{l.price.toLocaleString("en-ZA")}
+                {l.priceLabel ? priceText(l) : `${l.status === "sold" ? "Sold for" : "Listed at"} ${priceText(l)}`}
               </Typography>
             )}
           </Box>
@@ -103,13 +103,13 @@ export default function RecentSalesEditor() {
         </ToggleButtonGroup>
         <TextField label="Address" size="small" value={address} onChange={(e) => setAddress(e.target.value)} fullWidth placeholder="e.g. 12 Protea Drive, Midrand" />
         <TextField
-          label={status === "sold" ? "Sold price (R)" : "Listed price (R)"}
+          label={status === "sold" ? "Sold price" : "Listed price"}
           size="small"
           value={price}
-          onChange={(e) => setPrice(e.target.value.replace(/\D/g, ""))}
+          onChange={(e) => setPrice(e.target.value)}
           fullWidth
-          placeholder="e.g. 1970000"
-          slotProps={{ htmlInput: { inputMode: "numeric" } }}
+          placeholder="e.g. 1970000 or POA"
+          helperText="A number shows as R 1 970 000. Or type POA / any text."
         />
         <Button component="label" variant="contained" size="small" disabled={busy || !address.trim()} startIcon={busy ? <CircularProgress size={14} /> : <AddIcon fontSize="small" />} sx={{ alignSelf: "flex-start" }}>
           {busy ? "Adding…" : `Add ${status} home (pick photo)`}

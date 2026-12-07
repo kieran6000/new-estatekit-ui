@@ -70,6 +70,8 @@ import { timeAgo } from "../lib/timeAgo";
 import FormPresetPicker from "../components/FormPresetPicker";
 import InfoTip from "../components/InfoTip";
 import LeadMagnetCard from "../components/LeadMagnetCard";
+import PlanWordingCard from "../components/PlanWordingCard";
+import { resolveMagnet } from "../lib/leadMagnet";
 import ThankYouPageCard from "../components/ThankYouPageCard";
 import { useFormSaving } from "../hooks/useAutosave";
 import CheckIcon from "@mui/icons-material/Check";
@@ -593,6 +595,9 @@ export default function LeadPagePage() {
 
             <ThankYouPageCard key={`ty-${page.id}`} page={page} canSetUp={canSetUp} />
             <LeadMagnetCard key={`lm-${page.id}`} page={page} pipelineKind={pipeline.kind} canSetUp={canSetUp} />
+            {isOperator && resolveMagnet({ magnetKind: page.magnetKind, magnetTitle: page.magnetTitle, magnetText: page.magnetText, magnetButton: page.magnetButton, magnetPdfUrl: page.magnetPdfUrl }, pipeline.kind).kind === "plan" && (
+              <PlanWordingCard key={`pw-${page.agentId}`} agentId={page.agentId} accentColor={page.accentColor} />
+            )}
             {canSetUp && (
               <>
               <Section

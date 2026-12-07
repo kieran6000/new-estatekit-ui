@@ -1,11 +1,6 @@
 import { Box, Typography } from "@mui/material";
-import type { SoldListing } from "../api/soldListings";
+import { priceText, type SoldListing } from "../api/soldListings";
 import { readableOn } from "../lib/contrast";
-
-function rands(n: number | null): string {
-  if (n == null) return "";
-  return "R" + Math.round(n).toLocaleString("en-ZA");
-}
 
 /** Compact social-proof strip: up to 3 SOLD thumbnails + a rating/count line.
  *  Shown under the form on the public lead page. */
@@ -49,9 +44,9 @@ export function SoldList({ listings }: { listings: SoldListing[] }) {
             {l.imageUrl && <Box component="img" src={l.imageUrl} alt={l.address} loading="lazy" sx={{ width: "100%", height: 170, objectFit: "cover", display: "block", bgcolor: "#e4e7e5" }} />}
             <Box sx={{ p: "12px 14px", textAlign: "center" }}>
               {l.address && <Typography sx={{ fontSize: 14.5, color: "#2b2820" }}>{l.address}</Typography>}
-              {l.price != null && (
+              {priceText(l) && (
                 <Typography sx={{ fontSize: 16, fontWeight: 800, color: "#17150f" }}>
-                  {l.status === "sold" ? "Sold for" : "Listed at"} {rands(l.price)}
+                  {l.priceLabel ? priceText(l) : `${l.status === "sold" ? "Sold for" : "Listed at"} ${priceText(l)}`}
                 </Typography>
               )}
             </Box>
