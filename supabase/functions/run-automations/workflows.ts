@@ -968,7 +968,26 @@ class Context {
     if (recErr || !rec) throw new Error(`email record: ${recErr?.message}`);
 
     const unsub = await unsubscribeUrl(l.id);
-    const linkify = (t: string) => esc(t).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" style="color:#1a73e8">${u}</a>`);
+    // One of our own long links reads far better as a short phrase than a raw
+    // URL (e.g. "message me on WhatsApp" instead of leads.estatekit.co/w/<uuid>).
+    // Anything else stays as its URL.
+    const appLinkLabel = (u: string): string => {
+      const path = u.startsWith(`${APP}/`) ? u.slice(APP.length) : "";
+      if (path.startsWith("/w/")) return "message me on WhatsApp";
+      if (path.startsWith("/plan/")) return "open my marketing plan";
+      if (path.startsWith("/call/")) return "book a call with me";
+      if (path.startsWith("/sold/")) return "see homes I've sold recently";
+      if (u.startsWith(REBOOK_PAGE)) return "pick a new time";
+      if (u.startsWith(BOOK_PAGE)) return "book a time";
+      return "";
+    };
+    const linkify = (t: string) =>
+      esc(t).replace(/https?:\/\/[^\s<]+/g, (raw) => {
+        // Keep sentence-ending punctuation out of the link (".", "," etc.).
+        const [, u, tail] = raw.match(/^(.*?)([.,!?]*)$/s) ?? [, raw, ""];
+        const label = appLinkLabel(u);
+        return `<a href="${u}" style="color:#1a73e8">${label ? esc(label) : u}</a>${tail}`;
+      });
     const magnetText = magnet ? [magnet.title.toUpperCase(), ...(magnet.text ? [magnet.text] : []), `${magnet.button}: ${magnet.url}`].join("\n") : "";
     const magnetHtml = magnet
       ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:4px 0 18px;border-collapse:collapse"><tr><td style="border-left:4px solid #1565c0;background:#eef4fc;padding:14px 16px">

@@ -899,7 +899,7 @@ export const TEMPLATES: { name: string; blurb: string; make: () => Workflow }[] 
             id: newId(), type: "branch", check: "stage_is", value: "No Answer",
             yes: [{
               id: newId(), type: "branch", check: "has_email", value: "",
-              yes: [{ id: newId(), type: "email_lead", subject: "Sorry we missed each other, {{first_name}}", body: "Hi {{first_name}},\n\nI tried to call you but couldn't get through. When suits you instead? Just reply with a day and time, or WhatsApp me here: {{whatsapp_link}}\n\n{{agent_name}}\n{{agent_phone}}" }],
+              yes: [{ id: newId(), type: "email_lead", subject: "Sorry we missed each other, {{first_name}}", body: "Hi {{first_name}},\n\nI tried to call you but couldn't get through. When suits you instead? Just reply with a day and time, or {{whatsapp_link}}.\n\n{{agent_name}}\n{{agent_phone}}" }],
               no: [],
             }],
             no: [],

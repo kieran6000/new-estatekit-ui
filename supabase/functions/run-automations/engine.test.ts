@@ -1004,6 +1004,9 @@ describe("confirmation-style emails", () => {
     // mail_links row. The plain-text link below stays the real one.
     expect(db.rows("mail_links").map((r) => r.url)).toContain(`https://leads.estatekit.co/plan/${token}`);
     expect(mail.html).toContain("https://leads.estatekit.co/mc/");
+    // Our own links read as a short phrase, not a long raw URL.
+    expect(mail.html).toContain(">message me on WhatsApp</a>");
+    expect(mail.html).not.toContain(`>https://leads.estatekit.co/w/${l.id}</a>`);
     expect(mail.html).toContain("<table role=\"presentation\"");
     expect(mail.text).toContain(`YOUR MARKETING PLAN IS READY`);
     expect(mail.text).toContain(`Open my marketing plan: https://leads.estatekit.co/plan/${token}`);
