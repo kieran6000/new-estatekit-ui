@@ -88,6 +88,17 @@
 .plan-bar .plan-save { background: #1565c0; color: #fff; }
 .plan-bar button:disabled { opacity: .55; cursor: default; }
 
+/* Colour / highlight / size controls (operator plan editor) */
+.plan-pop { position: relative; display: inline-flex; }
+.plan-bar .plan-fmt-stack { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; gap: 1px; }
+.plan-fmt-bar { display: block; width: 18px; height: 3px; border-radius: 2px; }
+.plan-swatches { position: absolute; top: calc(100% + 6px); left: 0; z-index: 10; display: flex; gap: 6px; background: #35383a; padding: 8px; border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, .4); }
+.plan-bar .plan-swatch { width: 26px; height: 26px; min-height: 0; padding: 0; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .7); cursor: pointer; }
+.plan-bar .plan-swatch:hover { transform: scale(1.1); }
+.plan-swatch-none { background: #fff !important; position: relative; }
+.plan-swatch-none::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: linear-gradient(to top left, transparent 45%, #c62828 45%, #c62828 55%, transparent 55%); }
+.plan-bar .plan-size { min-height: 0; padding: 7px 12px; }
+
 .plan-edit [contenteditable="true"] { outline: 1px dashed rgba(21, 101, 192, .5); outline-offset: 3px; border-radius: 3px; cursor: text; transition: background .12s; }
 .plan-edit [contenteditable="true"]:hover { background: rgba(21, 101, 192, .06); }
 .plan-edit [contenteditable="true"]:focus { outline: 2px solid #1565c0; background: #fff; }

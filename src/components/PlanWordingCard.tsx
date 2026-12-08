@@ -21,7 +21,7 @@ export default function PlanWordingCard({ agentId }: { agentId: string; accentCo
         <Typography sx={label}>Marketing plan wording</Typography>
         <InfoTip>
           The words sellers read on this agent's marketing plan. Everyone starts with the same standard wording — open the plan, turn on Edit, and
-          change any text right there (highlight to make it bold or italic). Anything you leave alone keeps the standard. Operators only.
+          change any text right there (highlight to set bold, italic, colour, a highlighter or the size). Anything you leave alone keeps the standard. Operators only.
         </InfoTip>
         {edited && (
           <Box component="span" sx={{ ml: 0.5, fontSize: 10.5, fontWeight: 700, color: tokens.primary, border: `1px solid ${tokens.primary}`, borderRadius: "4px", px: 0.5, py: "1px" }}>EDITED</Box>
@@ -29,7 +29,7 @@ export default function PlanWordingCard({ agentId }: { agentId: string; accentCo
       </Box>
 
       <Typography sx={{ fontSize: 13.5, color: "text.secondary" }}>
-        Edit it like a document — click into any line, highlight to <b>bold</b> or <i>italic</i>, then Save. Changes apply only to this agent.
+        Edit it like a document — click into any line, highlight to <b>bold</b>, <i>italic</i>, colour, highlight or resize, then Save. Changes apply only to this agent.
       </Typography>
 
       <Button

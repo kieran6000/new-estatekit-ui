@@ -51,9 +51,34 @@ interface Plan {
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** Keep only plain text + bold/italic, however the browser's edit commands
- *  wrapped it (<b>/<strong>, <i>/<em>, inline styles). Everything else is
- *  unwrapped to its text, so nothing unsafe is ever stored or shown. */
+const SIZE_KW = new Set(["xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large"]);
+/** A colour we're happy to store and show: #hex, rgb(), or a plain colour
+ *  name (letters only — never url()/expressions). Anything else is dropped. */
+function safeColor(v: string): string | null {
+  const s = v.trim().toLowerCase();
+  if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/.test(s)) return s;
+  if (/^rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)$/.test(s)) return s;
+  if (/^[a-z]{3,20}$/.test(s)) return s;
+  return null;
+}
+/** A font size within sane bounds: a CSS keyword, or 8–48px / 0.6–3em. */
+function safeSize(v: string): string | null {
+  const s = v.trim().toLowerCase();
+  if (SIZE_KW.has(s)) return s;
+  const px = s.match(/^(\d{1,2}(?:\.\d+)?)px$/);
+  if (px) return `${Math.min(48, Math.max(8, parseFloat(px[1])))}px`;
+  const em = s.match(/^(\d(?:\.\d+)?)em$/);
+  if (em) return `${Math.min(3, Math.max(0.6, parseFloat(em[1])))}em`;
+  return null;
+}
+// <font size="1..7"> → the nearest CSS keyword (for browsers that still emit it).
+const FONT_SIZE_ATTR = ["", "x-small", "small", "medium", "large", "x-large", "xx-large", "xx-large"];
+
+/** Keep plain text plus the safe formatting the toolbar can apply — bold,
+ *  italic, text colour, highlight colour and font size — however the browser's
+ *  edit commands wrapped it (<b>/<strong>, <i>/<em>, <font>, inline styles).
+ *  Everything else is unwrapped to its text, and every colour/size is
+ *  validated, so nothing unsafe is ever stored or shown. */
 function sanitizeInline(html: string): string {
   const tmp = document.createElement("div");
   tmp.innerHTML = html;
@@ -66,17 +91,37 @@ function sanitizeInline(html: string): string {
       const tag = el.tagName.toLowerCase();
       if (tag === "br") { out += " "; return; }
       const style = (el.getAttribute("style") || "").toLowerCase();
-      const bold = tag === "b" || tag === "strong" || /font-weight:\s*(bold|[6-9]00)/.test(style);
-      const ital = tag === "i" || tag === "em" || /font-style:\s*italic/.test(style);
+      const decl: Record<string, string> = {};
+      style.split(";").forEach((d) => {
+        const i = d.indexOf(":");
+        if (i > 0) decl[d.slice(0, i).trim()] = d.slice(i + 1).trim();
+      });
+      const bold = tag === "b" || tag === "strong" || /^(bold|[6-9]00)$/.test(decl["font-weight"] || "");
+      const ital = tag === "i" || tag === "em" || decl["font-style"] === "italic";
+      const color = safeColor(decl["color"] || (tag === "font" ? el.getAttribute("color") || "" : ""));
+      const bg = safeColor(decl["background-color"] || decl["background"] || "");
+      const sizeAttr = tag === "font" ? FONT_SIZE_ATTR[Number(el.getAttribute("size")) || 0] || "" : "";
+      const size = safeSize(decl["font-size"] || sizeAttr);
       let piece = walk(el);
       if (ital) piece = `<em>${piece}</em>`;
       if (bold) piece = `<strong>${piece}</strong>`;
+      const styles = [
+        color && `color:${color}`,
+        bg && bg !== "transparent" && `background-color:${bg}`,
+        size && `font-size:${size}`,
+      ].filter(Boolean);
+      if (styles.length) piece = `<span style="${styles.join(";")}">${piece}</span>`;
       out += piece;
     });
     return out;
   };
   return walk(tmp).replace(/[ \t\n]+/g, " ").trim();
 }
+
+// Toolbar palettes (operator plan editor). Text colours, highlighters, sizes.
+const TEXT_COLORS = ["#1a1a1a", "#1565c0", "#c62828", "#2e7d32", "#e65100", "#6a1b9a", "#616161"];
+const HILITES = ["#fff59d", "#c8e6c9", "#bbdefb", "#f8bbd0", "transparent"];
+const SIZES: [string, string][] = [["Small", "2"], ["Normal", "3"], ["Large", "5"], ["Huge", "6"]];
 
 /** A text region of the plan. Shows its HTML and, in edit mode, lets an
  *  operator type and format it in place. Uncontrolled: the DOM holds the text
@@ -191,6 +236,7 @@ export default function PlanPage() {
   const { data: isOperator } = useIsOperator();
   const canEdit = sample && isOperator === true;
   const [editing, setEditing] = useState(false);
+  const [palette, setPalette] = useState<null | "text" | "hilite" | "size">(null);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
   const [resetTick, setResetTick] = useState(0);
@@ -218,9 +264,19 @@ export default function PlanPage() {
   const copy = mergePlanCopy(plan.plan_copy);
 
   // --- Inline editing (sample preview, operators only) ---
-  const fmt = (cmd: "bold" | "italic") => (e: ReactMouseEvent) => { e.preventDefault(); document.execCommand(cmd, false); };
-  const startEdit = () => { setErr(""); setExtra({ sellBullets: 0, docs: 0 }); setEditing(true); };
-  const cancelEdit = () => { setErr(""); setExtra({ sellBullets: 0, docs: 0 }); setResetTick((x) => x + 1); setEditing(false); };
+  // Runs a formatting command on the current selection, keeping it inline
+  // (styleWithCSS) so the sanitiser can read colour/size off the style.
+  const run = (cmd: string, val?: string) => (e: ReactMouseEvent) => {
+    e.preventDefault();
+    document.execCommand("styleWithCSS", false, "true");
+    document.execCommand(cmd, false, val);
+  };
+  const togglePalette = (which: "text" | "hilite" | "size") => (e: ReactMouseEvent) => {
+    e.preventDefault();
+    setPalette((p) => (p === which ? null : which));
+  };
+  const startEdit = () => { setErr(""); setPalette(null); setExtra({ sellBullets: 0, docs: 0 }); setEditing(true); };
+  const cancelEdit = () => { setErr(""); setPalette(null); setExtra({ sellBullets: 0, docs: 0 }); setResetTick((x) => x + 1); setEditing(false); };
   const ed = (field: keyof PlanCopy) => (
     <Editable as="span" html={copy[field] as string} editing={editing} field={field} resetTick={resetTick} />
   );
@@ -247,6 +303,7 @@ export default function PlanPage() {
       await savePlanCopy(agentId, diffPlanCopy(next));
       await qc.invalidateQueries({ queryKey: ["samplePlan", agentId] });
       setExtra({ sellBullets: 0, docs: 0 });
+      setPalette(null);
       setEditing(false);
     } catch (e) {
       console.error(e);
@@ -288,13 +345,58 @@ export default function PlanPage() {
     <div className={`plan-viewer${editing ? " plan-edit" : ""}`} style={{ ["--accent" as string]: plan.accent }}>
       <div className="plan-bar">
         <span className="plan-file">
-          {editing ? "Editing — click in any text to change it, highlight to use Bold or Italic" : sample ? "Sample: what your sellers get (made-up seller, your details)" : TITLE}
+          {editing ? "Editing — click in any text and type; highlight to use the tools" : sample ? "Sample: what your sellers get (made-up seller, your details)" : TITLE}
         </span>
         {err && <span className="plan-bar-err">{err}</span>}
         {editing ? (
           <>
-            <button type="button" className="plan-fmt" title="Bold (Ctrl+B)" onMouseDown={fmt("bold")}><b>B</b></button>
-            <button type="button" className="plan-fmt" title="Italic (Ctrl+I)" onMouseDown={fmt("italic")}><i>I</i></button>
+            <button type="button" className="plan-fmt" title="Bold (Ctrl+B)" onMouseDown={run("bold")}><b>B</b></button>
+            <button type="button" className="plan-fmt" title="Italic (Ctrl+I)" onMouseDown={run("italic")}><i>I</i></button>
+
+            <span className="plan-pop">
+              <button type="button" className="plan-fmt plan-fmt-stack" title="Text colour" onMouseDown={togglePalette("text")}>
+                A<span className="plan-fmt-bar" style={{ background: "#1565c0" }} />
+              </button>
+              {palette === "text" && (
+                <span className="plan-swatches">
+                  {TEXT_COLORS.map((c) => (
+                    <button key={c} type="button" className="plan-swatch" style={{ background: c }} title={c} onMouseDown={run("foreColor", c)} />
+                  ))}
+                </span>
+              )}
+            </span>
+
+            <span className="plan-pop">
+              <button type="button" className="plan-fmt plan-fmt-stack" title="Highlight" onMouseDown={togglePalette("hilite")}>
+                A<span className="plan-fmt-bar" style={{ background: "#fbc02d" }} />
+              </button>
+              {palette === "hilite" && (
+                <span className="plan-swatches">
+                  {HILITES.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      className={`plan-swatch${c === "transparent" ? " plan-swatch-none" : ""}`}
+                      style={c === "transparent" ? undefined : { background: c }}
+                      title={c === "transparent" ? "No highlight" : c}
+                      onMouseDown={run("hiliteColor", c)}
+                    />
+                  ))}
+                </span>
+              )}
+            </span>
+
+            <span className="plan-pop">
+              <button type="button" className="plan-fmt" title="Text size" onMouseDown={togglePalette("size")}>A±</button>
+              {palette === "size" && (
+                <span className="plan-swatches">
+                  {SIZES.map(([label, v]) => (
+                    <button key={v} type="button" className="plan-size" onMouseDown={run("fontSize", v)}>{label}</button>
+                  ))}
+                </span>
+              )}
+            </span>
+
             <button type="button" className="plan-ghost" onClick={resetEdits} disabled={saving}>Reset to standard</button>
             <button type="button" className="plan-ghost" onClick={cancelEdit} disabled={saving}>Cancel</button>
             <button type="button" className="plan-save" onClick={saveEdits} disabled={saving}>{saving ? "Saving…" : "Save"}</button>
