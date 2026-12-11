@@ -195,18 +195,12 @@ Deno.serve(async (req) => {
     }
   }
 
-  const lines = [
-    `Booked from estatekit.co/pitch.`,
-    ``,
-    `Name: ${name || "—"}`,
-    phone ? `Phone: ${phone}` : "",
-    email ? `Email: ${email}` : "",
-  ];
-  if (Array.isArray(answers)) {
-    for (const a of answers) {
-      if (a && typeof a.q === "string" && typeof a.a === "string") lines.push(`${a.q} ${a.a}`);
-    }
-  }
+  // Prospect-facing invite copy (the prospect gets Google's own invite email).
+  // The agent's details + answers are NOT put here — the prospect is a guest and
+  // would see them; Kieran gets those on the dashboard card and the booking
+  // WhatsApp alert instead.
+  const inviteBody =
+    "On this call, you and I (Kieran) will look at your area and see if our Seller Attraction System can get you seller appointments every month. If it won't work in your area, I'll tell you straight.\n\nSee you then.";
 
   // Prospect + EstateKit's own hosts on the invite. Hosts are added as guests so
   // the call lands on their calendar and Meet admits them without "ask to join".
@@ -217,8 +211,8 @@ Deno.serve(async (req) => {
   ];
 
   const event = {
-    summary: `${overflow ? "OVERFLOW (Khushil) — " : ""}EstateKit discovery call — ${name || "new agent"}`,
-    description: (overflow ? "Overflow booking — Khushil covers this call (the primary slot was already booked).\n\n" : "") + lines.filter(Boolean).join("\n"),
+    summary: `${overflow ? "OVERFLOW (Khushil) — " : ""}Seller Appointment Strategy Call${name ? ` — ${name}` : ""}`,
+    description: (overflow ? "Overflow booking — Khushil covers this call (the primary slot was already booked).\n\n" : "") + inviteBody,
     start: { dateTime: start.toISOString(), timeZone: tz },
     end: { dateTime: new Date(endMs).toISOString(), timeZone: tz },
     attendees,

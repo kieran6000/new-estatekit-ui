@@ -841,6 +841,7 @@ class Context {
       form_answers: answersText(l),
     };
     if (/\{\{\s*call_link\s*\}\}/.test(step.text)) fields.call_link = await this.callLink(l);
+    if (/\{\{\s*meet_link\s*\}\}/.test(step.text)) fields.meet_link = await this.meetLink(l);
     const text = fill(step.text, fields);
 
     if (this.deps.budget.sends >= this.deps.maxSends) return { kind: "hold", until: new Date() };
@@ -899,6 +900,21 @@ class Context {
     return `Here's what's moved near you recently:\n${lines.join("\n")}\n\nSee them all: ${APP}/sold/${l.agent_id}`;
   }
 
+  /** The Google Meet link for the lead's booked call ({{meet_link}}), from the
+   *  booking the website made for them (bookings.lead_id). Falls back to the
+   *  calendar event link, or "" when there's no booking yet (the line/paragraph
+   *  that holds it is then dropped). */
+  private async meetLink(l: Lead): Promise<string> {
+    const { data } = await this.supabase
+      .from("bookings")
+      .select("meet_url, event_link")
+      .eq("lead_id", l.id)
+      .order("starts_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    return ((data?.meet_url || data?.event_link) ?? "").trim();
+  }
+
   private async email(step: Extract<Step, { type: "email_lead" }>): Promise<Outcome> {
     const l = this.lead;
     if (!l) return { kind: "done" };
@@ -938,6 +954,7 @@ class Context {
     const uses = (f: string) => new RegExp(`\\{\\{\\s*${f}\\s*\\}\\}`).test(`${step.subject}\n${step.body}`);
     if (uses("plan_link")) fields.plan_link = await this.planLink(l);
     if (uses("call_link")) fields.call_link = await this.callLink(l);
+    if (uses("meet_link")) fields.meet_link = await this.meetLink(l);
     if (uses("recent_sales")) fields.recent_sales = await this.recentSales(l);
     if (uses("rebook_link") || uses("book_link")) {
       const q = new URLSearchParams();
@@ -979,6 +996,7 @@ class Context {
       if (path.startsWith("/sold/")) return "see homes I've sold recently";
       if (u.startsWith(REBOOK_PAGE)) return "pick a new time";
       if (u.startsWith(BOOK_PAGE)) return "book a time";
+      if (/^https?:\/\/meet\.google\.com\//.test(u)) return "join the video call";
       return "";
     };
     const linkify = (t: string) =>
